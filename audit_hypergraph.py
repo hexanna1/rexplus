@@ -160,11 +160,14 @@ def main():
             continue
         remaining = BOARD & ~(black | white)
         edges = minimal_completions(white, remaining)
-        assert bool(edges) == (not connected(black, BLACK))
+        if not edges:
+            raise AssertionError(f"missing White completion on board {code}")
         for color in (BLACK, WHITE):
             direct = direct_win(black, white, color)
-            assert hypergraph_win(remaining, edges, color) == direct
-            assert normalized_hypergraph_win(remaining, edges, color) == direct
+            if hypergraph_win(remaining, edges, color) != direct:
+                raise AssertionError(f"hypergraph disagreement on board {code}, turn {color}")
+            if normalized_hypergraph_win(remaining, edges, color) != direct:
+                raise AssertionError(f"normalized disagreement on board {code}, turn {color}")
         positions += 1
     print(f"verified {positions} positions and both turns")
 

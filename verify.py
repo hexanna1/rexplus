@@ -106,7 +106,10 @@ def query_candidates() -> dict[int, tuple[str, ...]]:
         words = line.split()
         if len(words) < 4 or words[0] != "candidate" or words[2] != "black":
             raise VerificationError("invalid candidate listing")
-        result[int(words[1])] = cells(" ".join(words[3:]))
+        number = int(words[1])
+        if number in result:
+            raise VerificationError(f"repeated candidate {number}")
+        result[number] = cells(" ".join(words[3:]))
     if set(result) != set(range(1, 256)):
         raise VerificationError("candidate listing is incomplete")
     return result
@@ -126,7 +129,7 @@ def inspect_artifacts() -> tuple[list[dict[str, str]], list[dict[str, str]]]:
         candidate = int(witness["candidate"])
         black = cells(witness["black"])
         white = cells(witness["white_reply"])
-        if (candidate in seen or candidates.get(candidate) != black
+        if (not white or candidate in seen or candidates.get(candidate) != black
                 or set(black) & set(white)
                 or connected(black, "black") or connected(white, "white")
                 or witness["to_play"] != "black"
@@ -139,13 +142,13 @@ def inspect_artifacts() -> tuple[list[dict[str, str]], list[dict[str, str]]]:
     hard_header, hard_roots = records(HARD_ROOTS)
     if hard_header != {"board_size": "5", "exact_root_count": "2"}:
         raise VerificationError("invalid hard-root header")
-    if {int(root["candidate"]) for root in hard_roots} != {251, 255}:
+    if sorted(int(root["candidate"]) for root in hard_roots) != [251, 255]:
         raise VerificationError("hard-root coverage is incomplete")
     for root in hard_roots:
         candidate = int(root["candidate"])
         black = cells(root["black"])
         batch = cells(root["winning_batch"])
-        if (candidates[candidate] != black or set(black) & set(batch)
+        if (not batch or candidates[candidate] != black or set(black) & set(batch)
                 or connected(batch, "white") or root["white"] != "-"
                 or root["to_play"] != "white" or root["result"] != "win"):
             raise VerificationError(f"invalid hard root {candidate}")

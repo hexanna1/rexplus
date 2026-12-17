@@ -1,7 +1,7 @@
 # Rex+
 
 The empty 5×5 and 6×6 Rex+ boards are **P-positions**: the first player loses
-under optimal play. The supplied code verifies these results by exact search.
+under optimal play. The supplied code verifies both results.
 The empty 2×2, 3×3, and 4×4 boards are P-positions as well.
 
 ## Rules
@@ -23,43 +23,83 @@ python3 -B verify.py
 python3 -B verify_six.py
 ```
 
-`verify.py` checks all 255 required 5×5 roots. `verify_six.py` checks all
-2,047 required 6×6 roots. The files in `certificates/` supply White replies;
-each required outcome is recomputed.
+On 5×5, `verify.py` checks 253 White replies and searches for winning
+replies to the two remaining openings. On 6×6, `verify_six.py` rules out
+1,864 openings by the comparison below and checks a White reply to each
+of the remaining 183. The files in `certificates/` supply moves. The
+solvers recompute the outcomes.
 
-The 6×6 verifier solves 1,926 tails with the direct solver and 115 with the
-completion-hypergraph engine. For five further tails it generates four proof
-DAGs and streams them into a separate checker. One DAG covers two physical
-positions with the same connection function. A self-duality check handles
-the last opening through a conditional winning prefix.
-
-The 6×6 workflow runs two searches concurrently and keeps generated proofs
-in pipes. No proof downloads or saved search checkpoints are needed.
-`--jobs 1` runs searches sequentially. Search limits are configurable;
-an unresolved query reports `unknown` and fails verification.
-`ctest --test-dir build` runs the small-board equivalence audit alone.
+Both scripts accept `--jobs 1` for sequential searches. An unresolved search
+fails verification. Run `ctest --test-dir build` for the small-board
+equivalence audit alone.
 
 ## Proof
 
-Veronika Keras's unique-winning-set theorem implies that a winning first set
-on the empty square board must be invariant under its color-preserving and
-color-exchanging symmetries. These partition the cells into nine orbits on
-5×5 and twelve on 6×6. Their unions give 512 and 4,096 sets respectively.
-Hex duality pairs connecting and nonconnecting sets by complementation.
-Excluding the empty set leaves 255 and 2,047 nonconnecting candidates.
+Suppose Black has a winning opening. Transposing the board and exchanging
+colors gives White a winning opening as well. By Theorem 3.1 of Veronika
+Keras's [*The Combinatorial Game Theory of Rex+*](https://arxiv.org/abs/2606.02468),
+both colors have the same unique winning first set `K`.
 
-For each candidate, verification proves White wins after Black places that
-set. None can therefore be a winning first set, proving the empty board is P.
-The rules and reduction follow Keras,
-[*The Combinatorial Game Theory of Rex+*](https://arxiv.org/abs/2606.02468).
+Every board symmetry must therefore preserve `K`, including the two
+reflections that exchange the colors. These symmetries partition the cells
+into nine orbits on 5×5 and twelve on 6×6. Of the 512 and 4,096 unions of
+orbits, exactly half connect. Each union is invariant under transposition,
+so it connects north–south if and only if it connects west–east. By Hex
+duality exactly one member of each complementary pair connects. Removing
+the empty set leaves 255 and 2,047 candidates.
 
-For most candidates, White's proposed batch leaves a Black-to-move losing
-tail. For the 6×6 corner pair, the verifier instead checks a nonterminal
-White prefix whose connection predicate is color-self-dual under an explicit
-permutation of every remaining cell. The two mover-relative values of the
-tail agree. White can end the turn if Black loses, or continue it if White
-wins. Thus the prefix extends to a winning complete batch without requiring
-an individual outcome for the tail.
+A winning White reply to Black's opening `K` rules out `K`. This settles
+all 255 candidates on 5×5. On 6×6 we can also rule out many openings at
+once.
+
+### Comparison lemma
+
+Let `π` be a permutation of the cells fixing each cell of `K`. Choose
+`z` outside `K` and put `y = π(z)`. Consider two positions with Black to move.
+
+| Position | Black | White |
+| --- | --- | --- |
+| A | `K` | `z` |
+| B | `y` | `K` |
+
+For each full coloring of A, give each empty cell `π(x)` of B the color
+of `x` in A. If every White connection in A implies a White connection
+in the corresponding coloring of B, then `K` cannot be the common
+winning first set.
+
+**Proof.** If Black wins by opening `K`, Black wins from A since White
+can reply with `z` alone. Black can play the same strategy in B, mapping
+each batch by `π` and each opposing batch back by its inverse. To see
+this, let play continue until the board is full. A connection persists,
+so this convention does not change the winner. Every White connection
+forced in A gives a White connection in B by hypothesis.
+
+Now let White open `K`. Black plays `y` together with the first batch of
+the winning strategy in B, all in one turn. Thus White loses by opening
+`K`, a contradiction. ∎
+
+### Checking the comparison
+
+Each of the nine rules in [verify_six.py](verify_six.py) gives a set `S`
+and a cycle starting at `z`. The permutation `π` fixes every cell outside
+the cycle. The rule applies whenever `K` contains `S` and avoids the cycle.
+
+For example, the first rule applies to openings containing `a1` but
+neither `b1` nor `a2`. It takes `z = b1` and exchanges `b1` and `a2`.
+
+For each minimal White crossing `P` disjoint from `S`, the verifier checks
+that `S ∪ π(P ∖ {z})` contains a White crossing. This suffices for every
+applicable `K`. A White connection in A contains such a path `P` avoiding
+all of `K`. In B, White owns `S` as part of `K` and every cell of
+`π(P ∖ {z})` by the corresponding coloring.
+
+The verifier enumerates 3,848 minimal crossings. Each meets the left and
+right sides just once and has no edge between nonconsecutive cells.
+Otherwise it could be shortened.
+
+For each remaining opening the completion solver checks that the
+[proposed White reply](certificates/six-replies.txt) leaves Black a
+losing position. This exhausts the candidates, so the second player wins.
 
 ## Search
 
@@ -128,7 +168,7 @@ batch for the other. The unique-winning-set theorem then proves that only
 the first color wins. The checker verifies both residual games by literal
 full-batch minimax, including every retained physical cell.
 
-## Independent proof checking
+## Independent proof checking for individual positions
 
 `generate_proof.cpp` emits completion families, turn outcomes, cofactor maps,
 and their derivations. `check_proof.cpp` independently reconstructs cofactors
@@ -140,8 +180,8 @@ The checker contains neither the producer's continuation search nor its
 completion constructor. Its only whole-game enumeration is the bounded,
 cached minimax on at most five cells used for structural certificates.
 
-The Python audit enumerates every nonterminal 3×3 board and both players,
-comparing the quotient with literal full-batch minimax. Full verification
+The Python audit compares the quotient with literal full-batch minimax
+for both players to move on every nonterminal 3×3 board. The 5×5 verifier
 also compares the C++ engines on fixed positions.
 
 ## Individual positions and proofs
